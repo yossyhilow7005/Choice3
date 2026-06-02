@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,user-scalable=no">
+<title>三択スイッチ支援ツール</title>
+
+<style>
+html,body{
+ margin:0;height:100%;overflow:hidden;background:#000;
+ font-family:-apple-system,BlinkMacSystemFont,sans-serif;
+ -webkit-user-select:none;user-select:none;
+}
+
+#container{
+ display:flex;
+ width:100vw;
+ height:100vh;
+}
+
+.choice{
+ flex:1;
+ display:flex;
+ align-items:center;
+ justify-content:center;
+ overflow:hidden;
+ transition:.4s;
+ opacity:.25;
+ filter:brightness(40%);
+}
+
+.choice img{
+ width:100%;
+ height:100%;
+ object-fit:contain;
+ pointer-events:none;
+}
+
+.active{
+ opacity:1;
+ filter:brightness(100%);
+ outline:12px solid yellow;
+ transform:scale(1.02);
+ z-index:10;
+}
+
+#settingsBtn{
+ position:fixed;
+ top:10px;
+ right:10px;
+ z-index:1000;
+ width:60px;
+ height:60px;
+ border-radius:50%;
+ border:none;
+ font-size:30px;
+}
+
+#restartBtn{
+ display:none;
+ position:fixed;
+ bottom:20px;
+ left:50%;
+ transform:translateX(-50%);
+ z-index:1000;
+ font-size:24px;
+ padding:16px 32px;
+}
+
+#settings{
+ display:none;
+ position:fixed;
+ inset:0;
+ background:#fff;
+ color:#000;
+ z-index:2000;
+ overflow:auto;
+ padding:20px;
+}
+
+.preview{
+ width:120px;
+ height:120px;
+ object-fit:contain;
+ border:1px solid #ccc;
+}
+
+input[type=text],input[type=number]{
+ width:100%;
+ max-width:300px;
+ padding:8px;
+}
+</style>
+</head>
+
+<body>
+
+<button id="settingsBtn">⚙️</button>
+<button id="restartBtn">再スタート</button>
+
+<div id="container">
+ <div id="left" class="choice"><img id="leftImg"></div>
+ <div id="center" class="choice"><img id="centerImg"></div>
+ <div id="right" class="choice"><img id="rightImg"></div>
+</div>
+
+<div id="settings">
+<h2>設定</h2>
+
+<h3>左</h3>
+<input type="color" id="leftColor"><br><br>
+<input type="file" id="leftFile" accept="image/*"><br><br>
+<img id="leftPreview" class="preview"><br><br>
+<input type="text" id="leftSpeech" placeholder="ひだり">
+
+<hr>
+
+<h3>中央</h3>
+<input type="color" id="centerColor"><br><br>
+<input type="file" id="centerFile" accept="image/*"><br><br>
+<img id="centerPreview" class="preview"><br><br>
+<input type="text" id="centerSpeech" placeholder="まんなか">
+
+<hr>
+
+<h3>右</h3>
+<input type="color" id="rightColor"><br><br>
+<input type="file" id="rightFile" accept="image/*"><br><br>
+<img id="rightPreview" class="preview"><br><br>
+<input type="text" id="rightSpeech" placeholder="みぎ">
+
+<hr>
+
+<h3>共通</h3>
+<input type="number" id="scanSpeed" min="1" max="20" value="3"> 秒<br><br>
+
+<button id="saveBtn">保存</button>
+<button id="closeBtn">閉じる</button>
+</div>
+
+<script>
+const choices=["left","center","right"];
+let index=0, timer=null, decided=false;
+
+function speak(t){
+ if(!t) return;
+ speechSynthesis.cancel();
+ const u=new SpeechSynthesisUtterance(t);
+ u.lang="ja-JP";
+ speechSynthesis.speak(u);
+}
+
+function getSettings(){
+ return JSON.parse(localStorage.getItem("switch3")||"{}");
+}
+
+function loadSettings(){
+ const s=getSettings();
+
+ for(const k of choices){
+   document.getElementById(k).style.background=s[k+"Color"]||"#666";
+   if(s[k+"Image"]){
+     document.getElementById(k+"Img").src=s[k+"Image"];
+     document.getElementById(k+"Preview").src=s[k+"Image"];
+   }
+   document.getElementById(k+"Color").value=s[k+"Color"]||"#666";
+   document.getElementById(k+"Speech").value=s[k+"Speech"]||"";
+ }
+
+ scanSpeed.value=s.scanSpeed||3;
+ startScan();
+}
+
+function startScan(){
+ clearInterval(timer);
+ decided=false;
+ restartBtn.style.display="none";
+
+ choices.forEach(c=>{
+   document.getElementById(c).style.display="flex";
+   document.getElementById(c).classList.remove("active");
+ });
+
+ index=0;
+ document.getElementById(choices[index]).classList.add("active");
+
+ timer=setInterval(()=>{
+   if(decided) return;
+   document.getElementById(choices[index]).classList.remove("active");
+   index=(index+1)%choices.length;
+   document.getElementById(choices[index]).classList.add("active");
+ },(scanSpeed.value||3)*1000);
+}
+
+function selectCurrent(){
+ if(decided||settings.style.display==="block") return;
+ decided=true;
+ clearInterval(timer);
+
+ const s=getSettings();
+ const key=choices[index];
+
+ choices.forEach(c=>{
+   if(c!==key) document.getElementById(c).style.display="none";
+ });
+
+ speak(s[key+"Speech"]);
+ restartBtn.style.display="block";
+}
+
+document.body.onclick=e=>{
+ if(["settingsBtn","restartBtn"].includes(e.target.id)) return;
+ selectCurrent();
+};
+
+settingsBtn.onclick=()=>settings.style.display="block";
+closeBtn.onclick=()=>settings.style.display="none";
+restartBtn.onclick=startScan;
+
+function toBase64(f){
+ return new Promise(r=>{
+  const fr=new FileReader();
+  fr.onload=()=>r(fr.result);
+  fr.readAsDataURL(f);
+ });
+}
+
+saveBtn.onclick=async()=>{
+ const s={scanSpeed:scanSpeed.value};
+
+ for(const k of choices){
+   s[k+"Color"]=document.getElementById(k+"Color").value;
+   s[k+"Speech"]=document.getElementById(k+"Speech").value;
+
+   const f=document.getElementById(k+"File").files[0];
+   if(f) s[k+"Image"]=await toBase64(f);
+   else if(getSettings()[k+"Image"]) s[k+"Image"]=getSettings()[k+"Image"];
+ }
+
+ localStorage.setItem("switch3",JSON.stringify(s));
+ loadSettings();
+ settings.style.display="none";
+};
+
+loadSettings();
+</script>
+
+</body>
+</html>
